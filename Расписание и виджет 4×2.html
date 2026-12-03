@@ -2248,13 +2248,29 @@
           });
         });
 
-        document.getElementById('btnAddOrUpdateWidget').addEventListener('click', () => {
-          const wasAdded = !!state.widgetAdded;
-          state.widgetAdded = true;
-          saveState();
-          syncHeaderAndWidgetButton();
-          showToast(wasAdded ? 'Виджет обновлён (в состоянии приложения)' : 'Виджет добавлен (в состоянии приложения)');
-        });
+       
+document.getElementById('btnAddOrUpdateWidget').addEventListener('click', () => {
+  const wasAdded = !!state.widgetAdded;
+  saveState();
+
+  renderAll();
+
+  const triggered = exportDayToNativeWidget(
+    state.selectedDay,
+    document.getElementById('manualTimeInput').value,
+    true
+  );
+
+  if (triggered) {
+    state.widgetAdded = true;
+    saveState();
+    syncHeaderAndWidgetButton();
+    showToast('Запрос на добавление виджета отправлен!');
+  } else {
+    showToast('Не удалось вызвать Android. Проверьте APK.');
+  }
+});
+
 
         const modal = document.getElementById('customizerModal');
         document.getElementById('btnOpenCustomizer').addEventListener('click', () => {
