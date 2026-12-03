@@ -1,8 +1,10 @@
-name: Build Capacitor Android APK
+name: Build Capacitor Android APK with Native Widget
 
 on:
   push:
-    branches: [ main, master ]
+    branches:
+      - main
+      - master
   workflow_dispatch:
 
 jobs:
@@ -11,45 +13,63 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "20"
 
       - name: Setup Java JDK
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@v4
         with:
           distribution: "temurin"
           java-version: "17"
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            platforms;android-34
+            build-tools;34.0.0
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses || true
+
       - name: Prepare web assets in www
         run: |
           mkdir -p www
-          for item in *; do
-            if [ "$item" != "www" ] && [ "$item" != "android" ] && [ "$item" != "node_modules" ] && [ "$item" != "package.json" ] && [ "$item" != "package-lock.json" ]; then
-              cp -r "$item" www/
-            fi
-          done
-          if [ ! -f "www/index.html" ]; then
-            FIRST_HTML=$(find www -maxdepth 1 -name "*.html" | head -n 1)
+          if [ -f "index.html" ]; then
+            cp index.html www/index.html
+          else
+            FIRST_HTML=$(find . -maxdepth 1 -name "*.html" | head -n 1)
             if [ -n "$FIRST_HTML" ]; then
               echo "Found HTML file: $FIRST_HTML"
               cp "$FIRST_HTML" www/index.html
             else
               echo "Error: No .html file found in repository root"
-              ls -la www
+              ls -la
               exit 1
             fi
           fi
+          for f in *.css *.js; do
+            if [ -e "$f" ]; then
+              cp "$f" www/
+            fi
+          done
+          for d in assets images icons; do
+            if [ -d "$d" ]; then
+              cp -r "$d" www/
+            fi
+          done
 
       - name: Install Capacitor CLI and Android platform
         run: |
           if [ ! -f "package.json" ]; then
             npm init -y
           fi
-          npm install @capacitor/core@6.1.2 @capacitor/cli@6.1.2 @capacitor/android@6.1.2
+          npm install --no-save @capacitor/core@6.1.2 @capacitor/cli@6.1.2 @capacitor/android@6.1.2
 
       - name: Initialize or sync Capacitor Android
         run: |
@@ -61,14 +81,54 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Build debug APK
+      - name: Inject native 4x2 widget and pin dialog support
         run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          RES_LAYOUT="android/app/src/main/res/layout"
+          RES_XML="android/app/src/main/res/xml"
+          JAVA_PKG="android/app/src/main/java/com/schedule/widgetapp"
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          MAIN_ACTIVITY="$JAVA_PKG/MainActivity.java"
 
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: app-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          mkdir -p "$RES_LAYOUT" "$RES_XML" "$JAVA_PKG"
+
+          cat « 'EOF' > "$RES_LAYOUT/widget_schedule_4x2.xml"
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="12dp"
+    android:background="#10141D">
+
+    <TextView
+        android:id="@+id/tv_status"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="СЕЙЧАС"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        android:textColor="#8B95A5" />
+
+    <TextView
+        android:id="@+id/tv_lesson"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:text="Расписание 4×2"
+        android:textSize="18sp"
+        android:textStyle="bold"
+        android:textColor="#F3F5F8" />
+
+    <TextView
+        android:id="@+id/tv_timer"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="Нажмите «Добавить виджет» в приложении"
+        android:textSize="12sp"
+        android:textColor="#60A5FA" />
+
+    <TextView
+        android:id="@+id/tv_next"
+        android
