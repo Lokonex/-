@@ -99,30 +99,170 @@ jobs:
               android:widgetCategory="home_screen" />""", encoding="utf-8")
 
           (java_pkg / "ScheduleWidgetProvider.java").write_text("""package com.schedule.widgetapp;
+          import android.app.AlarmManager;
           import android.app.PendingIntent;
           import android.appwidget.AppWidgetManager;
           import android.appwidget.AppWidgetProvider;
+          import android.content.ComponentName;
           import android.content.Context;
           import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.graphics.Color;
+          import android.os.Build;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.os.SystemClock;
           import android.widget.RemoteViews;
+          import org.json.JSONObject;
           import java.text.SimpleDateFormat;
           import java.util.Date;
           import java.util.Locale;
 
           public class ScheduleWidgetProvider extends AppWidgetProvider {
+              public static final String ACTION_PULSE_TICK = "com.schedule.widgetapp.ACTION_PULSE_TICK";
+              public static final String PREFS_NAME = "schedule_widget_prefs";
+              public static final String KEY_EXPORT_JSON = "export_json";
+              public static final String KEY_INTERVAL_MS = "interval_ms";
+
               @Override
               public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
+                  renderAllWidgets(context, appWidgetManager, appWidgetIds);
+                  scheduleNextPulse(context);
+              }
+
+              @Override
+              public void onEnabled(Context context) {
+                  super.onEnabled(context);
+                  scheduleNextPulse(context);
+              }
+
+              @Override
+              public void onDisabled(Context context) {
+                  super.onDisabled(context);
+                  cancelPulse(context);
+              }
+
+              @Override
+              public void onReceive(Context context, Intent intent) {
+                  super.onReceive(context, intent);
+                  if (ACTION_PULSE_TICK.equals(intent.getAction())) {
+                      AppWidgetManager mgr = AppWidgetManager.getInstance(context);
+                      if (mgr != null) {
+                          int[] ids = mgr.getAppWidgetIds(new ComponentName(context, ScheduleWidgetProvider.class));
+                          if (ids != null && ids.length > 0) {
+                              // Кратковременный импульс обновления (~1 сек) с заданным пользователем интервалом (по умолчанию 30 сек)
+                              renderAllWidgets(context, mgr, ids);
+                              new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                                  renderAllWidgets(context, mgr, ids);
+                                  scheduleNextPulse(context);
+                              }, 1000L);
+                          } else {
+                              cancelPulse(context);
+                          }
+                      }
+                  }
+              }
+
+              public static void renderAllWidgets(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
+                  SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                  String rawJson = prefs.getString(KEY_EXPORT_JSON, "");
+                  String nowClock = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
+
+                  String statusText = "СЕЙЧАС · " + nowClock;
+                  String lessonText = "Расписание 4×2";
+                  String timerText = "Обновление по интервалу";
+                  String nextText = "Нажмите для открытия расписания";
+                  int bgColor = Color.parseColor("#10141D");
+
+                  if (rawJson != null && !rawJson.isEmpty()) {
+                      try {
+                          JSONObject data = new JSONObject(rawJson);
+                          String type = data.optString("currentType", "lesson");
+                          String subj = data.optString("currentSubject", "Расписание");
+                          String room = data.optString("currentRoom", "");
+                          int minsLeft = data.optInt("minutesLeft", 0);
+                          String nextSubj = data.optString("nextSubject", "");
+                          String endDay = data.optString("endOfDay", "");
+                          String wbg = data.optString("widgetBg", "black");
+
+                          if ("green".equals(wbg)) bgColor = Color.parseColor("#0C2218");
+                          else if ("liquid".equals(wbg)) bgColor = Color.parseColor("#132544");
+                          else if ("transparent".equals(wbg)) bgColor = Color.parseColor("#CC10141D");
+                          else bgColor = Color.parseColor("#10141D");
+
+                          statusText = ("break".equals(type) ? "ПЕРЕМЕНА" : "СЕЙЧАС") + " · " + nowClock;
+                          lessonText = "break".equals(type)
+                              ? ("Перемена" + (data.optString("breakInterval", "").isEmpty() ? "" : " " + data.optString("breakInterval", "")))
+                              : (subj + (room.isEmpty() ? "" : " · каб. " + room));
+                          timerText = minsLeft > 0 ? ("До конца: " + minsLeft + " мин") : "По расписанию";
+                          StringBuilder nextSb = new StringBuilder();
+                          if (!nextSubj.isEmpty()) nextSb.append("Далее: ").append(nextSubj);
+                          if (!endDay.isEmpty()) {
+                              if (nextSb.length() > 0) nextSb.append(" · ");
+                              nextSb.append("Конец ").append(endDay);
+                          }
+                          if (nextSb.length() > 0) nextText = nextSb.toString();
+                      } catch (Exception ignored) {}
+                  }
+
                   for (int appWidgetId : appWidgetIds) {
                       RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_schedule_4x2);
-                      String now = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
-                      views.setTextViewText(R.id.tv_status, "WIDGET 4x2 - " + now);
-                      views.setTextViewText(R.id.tv_lesson, "Расписание уроков");
-                      views.setTextViewText(R.id.tv_timer, "Открыто на главном экране");
+                      views.setInt(R.id.widget_root, "setBackgroundColor", bgColor);
+                      views.setTextViewText(R.id.tv_status, statusText);
+                      views.setTextViewText(R.id.tv_lesson, lessonText);
+                      views.setTextViewText(R.id.tv_timer, timerText);
+                      views.setTextViewText(R.id.tv_next, nextText);
+
                       Intent intent = new Intent(context, MainActivity.class);
-                      PendingIntent pendingIntent = PendingIntent.getActivity(context, appWidgetId, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                      PendingIntent pendingIntent = PendingIntent.getActivity(
+                          context,
+                          appWidgetId,
+                          intent,
+                          PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                      );
                       views.setOnClickPendingIntent(R.id.widget_root, pendingIntent);
                       appWidgetManager.updateAppWidget(appWidgetId, views);
                   }
+              }
+
+              public static long getIntervalMs(Context context) {
+                  SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                  long val = prefs.getLong(KEY_INTERVAL_MS, 30_000L);
+                  return Math.max(5_000L, val);
+              }
+
+              public static void scheduleNextPulse(Context context) {
+                  AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+                  if (am == null) return;
+                  PendingIntent pi = getPulsePendingIntent(context);
+                  long triggerAt = SystemClock.elapsedRealtime() + getIntervalMs(context);
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                          am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi);
+                      } else {
+                          am.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi);
+                      }
+                  } catch (SecurityException se) {
+                      am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi);
+                  }
+              }
+
+              public static void cancelPulse(Context context) {
+                  AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+                  if (am != null) {
+                      am.cancel(getPulsePendingIntent(context));
+                  }
+              }
+
+              private static PendingIntent getPulsePendingIntent(Context context) {
+                  Intent intent = new Intent(context, ScheduleWidgetProvider.class);
+                  intent.setAction(ACTION_PULSE_TICK);
+                  return PendingIntent.getBroadcast(
+                      context,
+                      3001,
+                      intent,
+                      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                  );
               }
           }""", encoding="utf-8")
 
@@ -131,14 +271,49 @@ jobs:
           import android.app.PendingIntent;
           import android.appwidget.AppWidgetManager;
           import android.content.ComponentName;
+          import android.content.Context;
           import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.net.Uri;
           import android.os.Build;
+          import android.provider.Settings;
           import android.webkit.JavascriptInterface;
           import android.widget.Toast;
+          import org.json.JSONObject;
 
           public class WidgetPinBridge {
               private final Activity activity;
               public WidgetPinBridge(Activity activity) { this.activity = activity; }
+
+              @JavascriptInterface
+              public void exportWidgetData(String jsonStr) {
+                  if (jsonStr == null) return;
+                  SharedPreferences prefs = activity.getSharedPreferences(ScheduleWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE);
+                  long intervalMs = 30_000L;
+                  try {
+                      JSONObject obj = new JSONObject(jsonStr);
+                      int rawVal = obj.optInt("refreshInterval", 30);
+                      String unit = obj.optString("refreshUnit", "sec");
+                      long ms = "min".equals(unit) ? (long) rawVal * 60_000L : (long) rawVal * 1000L;
+                      if (ms >= 5_000L) intervalMs = ms;
+                  } catch (Exception ignored) {}
+
+                  prefs.edit()
+                      .putString(ScheduleWidgetProvider.KEY_EXPORT_JSON, jsonStr)
+                      .putLong(ScheduleWidgetProvider.KEY_INTERVAL_MS, intervalMs)
+                      .apply();
+
+                  activity.runOnUiThread(() -> {
+                      AppWidgetManager mgr = AppWidgetManager.getInstance(activity);
+                      if (mgr != null) {
+                          int[] ids = mgr.getAppWidgetIds(new ComponentName(activity, ScheduleWidgetProvider.class));
+                          if (ids != null && ids.length > 0) {
+                              ScheduleWidgetProvider.renderAllWidgets(activity, mgr, ids);
+                          }
+                      }
+                      ScheduleWidgetProvider.scheduleNextPulse(activity);
+                  });
+              }
 
               @JavascriptInterface
               public void requestPinWidget() {
@@ -154,6 +329,19 @@ jobs:
                           }
                       }
                       Toast.makeText(activity, "Удерживайте пустое место на главном экране, чтобы добавить виджет", Toast.LENGTH_LONG).show();
+                  });
+              }
+
+              @JavascriptInterface
+              public void openBatterySettings() {
+                  activity.runOnUiThread(() -> {
+                      try {
+                          Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                          intent.setData(Uri.parse("package:" + activity.getPackageName()));
+                          activity.startActivity(intent);
+                      } catch (Exception e) {
+                          Toast.makeText(activity, "Откройте Настройки -> Батарея для приложения", Toast.LENGTH_LONG).show();
+                      }
                   });
               }
           }""", encoding="utf-8")
@@ -174,10 +362,12 @@ jobs:
 
           manifest_path = Path("android/app/src/main/AndroidManifest.xml")
           text = manifest_path.read_text(encoding="utf-8")
-          receiver = """<receiver android:name=".ScheduleWidgetProvider" android:exported="true"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_schedule_info" /></receiver>"""
+          if "SCHEDULE_EXACT_ALARM" not in text:
+              text = text.replace("<application", '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\n    <application', 1)
+          receiver = """<receiver android:name=".ScheduleWidgetProvider" android:exported="true"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /><action android:name="com.schedule.widgetapp.ACTION_PULSE_TICK" /></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_schedule_info" /></receiver>"""
           if "ScheduleWidgetProvider" not in text:
               text = text.replace("</application>", receiver + "\n</application>", 1)
-              manifest_path.write_text(text, encoding="utf-8")
+          manifest_path.write_text(text, encoding="utf-8")
           PYEOF
 
       - name: Build debug APK
