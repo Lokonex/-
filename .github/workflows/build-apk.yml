@@ -1,4 +1,4 @@
- name: Build Android APK
+name: Build Android APK
 ​on:
 workflow_dispatch:
 push:
@@ -32,7 +32,7 @@ fi
 run: |
 npm init -y
 npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-npx cap init "Расписание" "com.lokonex.schedulewidget" --web-dir="www"
+npx cap init ScheduleApp com.lokonex.schedulewidget --web-dir www
 npx cap add android
 npx cap copy android
 ​- name: Build Debug APK
