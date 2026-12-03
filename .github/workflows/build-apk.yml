@@ -1,10 +1,11 @@
-name: Build Android APK
+name: Build Capacitor Android APK
 ​on:
-workflow_dispatch:
 push:
-branches: [ main ]
+branches:
+- main
+workflow_dispatch:
 ​jobs:
-build:
+build-android:
 runs-on: ubuntu-latest
 ​steps:
 - name: Checkout repository
@@ -12,31 +13,57 @@ uses: actions/checkout@v4
 ​- name: Setup Node.js
 uses: actions/setup-node@v4
 with:
-node-version: '20'
-​- name: Setup Java
+node-version: "20"
+​- name: Setup Java JDK
 uses: actions/setup-java@v4
 with:
-distribution: 'temurin'
-java-version: '17'
+distribution: "temurin"
+java-version: "17"
 ​- name: Setup Android SDK
 uses: android-actions/setup-android@v3
-​- name: Prepare web app
+​- name: Prepare web assets in www
 run: |
 mkdir -p www
-if [ -f index.html ]; then cp index.html www/index.html; else printf '<h1>Schedule 4x2</h1>\n' > www/index.html; fi
-​- name: Init Capacitor and add Android
+if [ -f "index.html" ]; then
+cp index.html www/index.html
+fi
+if [ -d "assets" ]; then
+cp -r assets www/
+fi
+if [ -f "style.css" ]; then
+cp style.css www/style.css
+fi
+if [ -f "styles.css" ]; then
+cp styles.css www/styles.css
+fi
+if [ -f "app.js" ]; then
+cp app.js www/app.js
+fi
+if [ -f "main.js" ]; then
+cp main.js www/main.js
+fi
+​- name: Install Capacitor CLI and Android platform
 run: |
+if [ ! -f "package.json" ]; then
 npm init -y
-npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-npx cap init ScheduleApp com.lokonex.schedulewidget --web-dir www
+fi
+npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+​- name: Initialize or sync Capacitor Android
+run: |
+if [ ! -f "capacitor.config.json" ] && [ ! -f "capacitor.config.ts" ]; then
+npx cap init "My App" "com.example.myapp" --web-dir=www
+fi
+if [ ! -d "android" ]; then
 npx cap add android
-npx cap copy android
-​- name: Build Debug APK
+fi
+npx cap sync android
+​- name: Build debug APK
 run: |
 cd android
+chmod +x gradlew
 ./gradlew assembleDebug
 ​- name: Upload APK artifact
 uses: actions/upload-artifact@v4
 with:
-name: schedule-widget-apk
+name: app-debug-apk
 path: android/app/build/outputs/apk/debug/app-debug.apk
