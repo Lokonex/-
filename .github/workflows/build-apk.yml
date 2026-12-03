@@ -2,7 +2,9 @@ name: Build Capacitor Android APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches:
+      - main
+      - master
   workflow_dispatch:
 
 jobs:
@@ -26,6 +28,11 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            platforms;android-34
+            build-tools;34.0.0
 
       - name: Accept Android SDK licenses
         run: yes | sdkmanager --licenses || true
@@ -46,16 +53,25 @@ jobs:
               exit 1
             fi
           fi
-          cp -r *.css *.js assets images icons www/ 2>/dev/null || true
+          for f in *.css *.js; do
+            if [ -e "$f" ]; then
+              cp "$f" www/
+            fi
+          done
+          for d in assets images icons; do
+            if [ -d "$d" ]; then
+              cp -r "$d" www/
+            fi
+          done
 
-      - name: Initialize project and install Capacitor
+      - name: Install Capacitor CLI and Android platform
         run: |
           if [ ! -f "package.json" ]; then
             npm init -y
           fi
-          npm install @capacitor/core@6.1.2 @capacitor/cli@6.1.2 @capacitor/android@6.1.2
+          npm install --no-save @capacitor/core@6.1.2 @capacitor/cli@6.1.2 @capacitor/android@6.1.2
 
-      - name: Configure and sync Capacitor Android
+      - name: Initialize or sync Capacitor Android
         run: |
           if [ ! -f "capacitor.config.json" ] && [ ! -f "capacitor.config.ts" ]; then
             npx cap init "ScheduleApp" "com.schedule.widgetapp" --web-dir=www
