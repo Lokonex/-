@@ -18,7 +18,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "20"
 
       - name: Setup Java JDK
         uses: actions/setup-java@v4
@@ -28,46 +28,33 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          cmdline-tools-version: 13.0
-          packages: |
-            platform-tools
-            platforms;android-34
-            build-tools;34.0.0
 
       - name: Prepare web assets in www
         run: |
           mkdir -p www
-          if [ -f "index.html" ]; then
-            cp index.html www/index.html
-          else
-            FIRST_HTML=$(find . -maxdepth 1 -name "*.html" | head -n 1)
+          for item in *; do
+            if [ "$item" != "www" ] && [ "$item" != "android" ] && [ "$item" != "node_modules" ] && [ "$item" != "package.json" ] && [ "$item" != "package-lock.json" ]; then
+              cp -r "$item" www/
+            fi
+          done
+          if [ ! -f "www/index.html" ]; then
+            FIRST_HTML=$(find www -maxdepth 1 -name "*.html" | head -n 1)
             if [ -n "$FIRST_HTML" ]; then
               echo "Found HTML file: $FIRST_HTML"
               cp "$FIRST_HTML" www/index.html
             else
               echo "Error: No .html file found in repository root"
-              ls -la
+              ls -la www
               exit 1
             fi
           fi
-          for f in *.css *.js; do
-            if [ -e "$f" ]; then
-              cp "$f" www/
-            fi
-          done
-          for d in assets images icons; do
-            if [ -d "$d" ]; then
-              cp -r "$d" www/
-            fi
-          done
 
       - name: Install Capacitor CLI and Android platform
         run: |
           if [ ! -f "package.json" ]; then
             npm init -y
           fi
-          npm install --no-save @capacitor/core@6.1.2 @capacitor/cli@6.1.2 @capacitor/android@6.1.2
+          npm install @capacitor/core@6.1.2 @capacitor/cli@6.1.2 @capacitor/android@6.1.2
 
       - name: Initialize or sync Capacitor Android
         run: |
